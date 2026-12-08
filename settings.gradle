@@ -1,0 +1,7 @@
+rootProject.name = 'resolvedesk'
+
+include 'gateway'
+include 'services:identity-service'
+include 'services:ticket-service'
+include 'services:notification-service'
+include 'services:reporting-service'

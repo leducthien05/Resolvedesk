@@ -1,0 +1,35 @@
+spring:
+  config:
+    import: "optional:file:./.env[.properties]"
+
+  application:
+    name: identity-service
+
+  datasource:
+    url: jdbc:postgresql://localhost:5433/identity_db
+    username: resolvedesk
+    password: resolvedesk
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+server:
+  port: 8081
+
+security:
+  jwt:
+    secret: ${JWT_SECRET}
+    access-token-expiration: 3600000
+
+bootstrap:
+  admin:
+    email: ${BOOTSTRAP_ADMIN_EMAIL}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD}
+    full-name: ${BOOTSTRAP_ADMIN_FULL_NAME:System Administrator}
