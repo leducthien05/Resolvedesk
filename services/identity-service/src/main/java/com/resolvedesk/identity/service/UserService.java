@@ -16,6 +16,8 @@ import com.resolvedesk.identity.dto.UpdateUserStatusRequest;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import com.resolvedesk.identity.dto.CreateAgentRequest;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Service
 @Transactional(readOnly = true)
@@ -23,14 +25,17 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
+    private final PasswordEncoder passwordEncoder;
 
     private static final String ADMIN_ROLE = "ADMIN";
     public UserService(
             UserRepository userRepository,
-            RoleRepository roleRepository
+            RoleRepository roleRepository,
+            PasswordEncoder passwordEncoder
     ) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
+        this.passwordEncoder = passwordEncoder;
     }
 
     public Page<UserResponse> getUsers(Pageable pageable) {
@@ -49,6 +54,36 @@ public class UserService {
                         .collect(Collectors.toSet()),
                 user.getCreatedAt()
         );
+    }
+
+    @Transactional
+    public UserResponse createAgent(
+            CreateAgentRequest request
+    ) {
+        if (userRepository.existsByEmail(request.email())) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Email already exists"
+            );
+        }
+
+        Role agentRole = roleRepository.findByCode("AGENT")
+                .orElseThrow(() -> new IllegalStateException(
+                        "AGENT role is missing. Check RbacDataInitializer."
+                ));
+
+        User agent = new User();
+        agent.setEmail(request.email().trim());
+        agent.setFullName(request.fullName().trim());
+        agent.setPasswordHash(
+                passwordEncoder.encode(request.temporaryPassword())
+        );
+
+        agent.getRoles().add(agentRole);
+
+        User savedAgent = userRepository.save(agent);
+
+        return toResponse(savedAgent);
     }
 
     @Transactional
