@@ -57,7 +57,7 @@ public class UserService {
     }
 
     @Transactional
-    public UserResponse createAgent(
+    public UserResponse createUserByAdmin(
             CreateAgentRequest request
     ) {
         if (userRepository.existsByEmail(request.email())) {
@@ -67,31 +67,45 @@ public class UserService {
             );
         }
 
-        Role agentRole = roleRepository.findByCode("AGENT")
-                .orElseThrow(() -> new IllegalStateException(
-                        "AGENT role is missing. Check RbacDataInitializer."
-                ));
+        Set<Role> roles = request.roleCodes().stream()
+                // Chuẩn hoá code trước khi tìm role trong database.
+                .map(String::trim)
+                .map(String::toUpperCase)
+                .map(roleCode -> roleRepository.findByCode(roleCode)
+                        .orElseThrow(() -> new ResponseStatusException(
+                                HttpStatus.BAD_REQUEST,
+                                "Role not found: " + roleCode
+                        )))
+                .collect(Collectors.toSet());
 
-        User agent = new User();
-        agent.setEmail(request.email().trim());
-        agent.setFullName(request.fullName().trim());
-        agent.setPasswordHash(
+        User user = new User();
+        user.setEmail(request.email().trim());
+        user.setFullName(request.fullName().trim());
+        user.setPasswordHash(
                 passwordEncoder.encode(request.temporaryPassword())
         );
 
-        agent.getRoles().add(agentRole);
+        // User kế thừa permission thông qua các role được Admin chọn.
+        user.getRoles().addAll(roles);
 
-        User savedAgent = userRepository.save(agent);
-
-        return toResponse(savedAgent);
+        User savedUser = userRepository.save(user);
+        return toResponse(savedUser);
     }
-
     @Transactional
     public UserResponse updateRoles(
             UUID currentUserId,
             UUID userId,
             UpdateUserRolesRequest request
     ) {
+        // Không cho phép Admin tự xoá role ADMIN của chính mình.
+        if (currentUserId.equals(userId)
+                && !request.roleCodes().contains(ADMIN_ROLE)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "You cannot remove ADMIN role from your own account"
+            );
+        }
+
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
@@ -99,40 +113,20 @@ public class UserService {
                 ));
 
         Set<Role> roles = request.roleCodes().stream()
+                .map(String::trim)
+                .map(String::toUpperCase)
                 .map(roleCode -> roleRepository.findByCode(roleCode)
                         .orElseThrow(() -> new ResponseStatusException(
                                 HttpStatus.BAD_REQUEST,
-                                "Unknown role: " + roleCode
+                                "Role not found: " + roleCode
                         )))
                 .collect(Collectors.toSet());
 
-        boolean targetIsAdmin = hasRole(user, ADMIN_ROLE);
-
-        boolean willRemainAdmin = roles.stream()
-                .anyMatch(role -> role.getCode().equals(ADMIN_ROLE));
-
-        if (currentUserId.equals(userId) && targetIsAdmin && !willRemainAdmin) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "You cannot remove your own ADMIN role"
-            );
-        }
-
-        if (targetIsAdmin
-                && !willRemainAdmin
-                && userRepository.countByRoles_Code(ADMIN_ROLE) <= 1) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Cannot remove the last ADMIN user"
-            );
-        }
-
+        // Thay toàn bộ role cũ bằng danh sách mới do Admin gửi lên.
         user.getRoles().clear();
         user.getRoles().addAll(roles);
 
-        User updatedUser = userRepository.save(user);
-
-        return toResponse(updatedUser);
+        return toResponse(user);
     }
 
     @Transactional
@@ -141,37 +135,22 @@ public class UserService {
             UUID userId,
             UpdateUserStatusRequest request
     ) {
+        // Không cho phép Admin tự vô hiệu hoá chính tài khoản của mình.
+        if (currentUserId.equals(userId) && !request.enabled()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "You cannot disable your own account"
+            );
+        }
+
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "User not found"
                 ));
-        boolean targetIsAdmin = hasRole(user, ADMIN_ROLE);
 
-        if (!request.enabled() && currentUserId.equals(userId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "You cannot disable your own account"
-            );
-        }
-
-        if (!request.enabled()
-                && targetIsAdmin
-                && userRepository.countByRoles_Code(ADMIN_ROLE) <= 1) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Cannot disable the last ADMIN user"
-            );
-        }
         user.setEnabled(request.enabled());
-
-        User updatedUser = userRepository.save(user);
-
-        return toResponse(updatedUser);
+        return toResponse(user);
     }
 
-    private boolean hasRole(User user, String roleCode) {
-        return user.getRoles().stream()
-                .anyMatch(role -> role.getCode().equals(roleCode));
-    }
 }

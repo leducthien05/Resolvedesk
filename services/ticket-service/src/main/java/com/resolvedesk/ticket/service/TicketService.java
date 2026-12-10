@@ -10,7 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import java.util.UUID;
+import com.resolvedesk.ticket.event.TicketAssignedEvent;
 
+import java.time.Instant;
 import com.resolvedesk.ticket.entity.enums.TicketStatus;
 import com.resolvedesk.ticket.exception.TicketAssignmentException;
 import org.springframework.data.domain.Page;
@@ -23,6 +25,8 @@ import com.resolvedesk.ticket.exception.TicketNotFoundException;
 import com.resolvedesk.ticket.repository.TicketCommentRepository;
 import com.resolvedesk.ticket.dto.UpdateTicketStatusRequest;
 import com.resolvedesk.ticket.exception.TicketStatusTransitionException;
+import com.resolvedesk.ticket.event.TicketCreatedEvent;
+import com.resolvedesk.ticket.event.TicketEventPublisher;
 
 @Service
 @Transactional
@@ -31,15 +35,18 @@ public class TicketService {
     private final TicketRepository ticketRepository;
     private final EntityManager entityManager;
     private final TicketCommentRepository ticketCommentRepository;
+    private final TicketEventPublisher ticketEventPublisher;
 
     public TicketService(
             TicketRepository ticketRepository,
             TicketCommentRepository ticketCommentRepository,
-            EntityManager entityManager
+            EntityManager entityManager,
+            TicketEventPublisher ticketEventPublisher
     ) {
         this.ticketRepository = ticketRepository;
         this.ticketCommentRepository = ticketCommentRepository;
         this.entityManager = entityManager;
+        this.ticketEventPublisher = ticketEventPublisher;
     }
 
     public TicketResponse createTicket(
@@ -56,6 +63,16 @@ public class TicketService {
         Ticket savedTicket = ticketRepository.saveAndFlush(ticket);
 
         entityManager.refresh(savedTicket);
+        ticketEventPublisher.publishTicketCreated(
+                new TicketCreatedEvent(
+                        savedTicket.getId(),
+                        savedTicket.getTicketNumber(),
+                        savedTicket.getCreatedByUserId(),
+                        savedTicket.getTitle(),
+                        savedTicket.getPriority().name(),
+                        savedTicket.getCreatedAt()
+                )
+        );
 
         return toResponse(savedTicket);
     }
@@ -98,6 +115,20 @@ public class TicketService {
         }
 
         ticket.assignTo(authenticatedAgentId);
+        ticketEventPublisher.publishTicketAssigned(
+                new TicketAssignedEvent(
+                        ticket.getId(),
+                        ticket.getTicketNumber(),
+
+                        // Agent vừa nhận ticket sẽ là người nhận notification riêng.
+                        authenticatedAgentId,
+
+                        ticket.getTitle(),
+
+                        // Ghi nhận thời điểm event xảy ra.
+                        Instant.now()
+                )
+        );
 
         return toResponse(ticket);
     }

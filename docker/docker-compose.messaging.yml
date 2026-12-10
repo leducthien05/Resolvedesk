@@ -8,3 +8,12 @@ services:
     ports:
       - "5672:5672"
       - "15672:15672"
+
+  # Local SMTP inbox: emails can be inspected at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: resolvedesk-mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+

@@ -20,10 +20,12 @@ public class JwtService {
 
     private final SecretKey signingKey;
     private final long accessTokenExpiration;
+    private final long refreshTokenExpiration;
 
     public JwtService(
             @Value("${security.jwt.secret}") String secret,
-            @Value("${security.jwt.access-token-expiration}") long accessTokenExpiration
+            @Value("${security.jwt.access-token-expiration}") long accessTokenExpiration,
+            @Value("${security.jwt.refresh-token-expiration}") long refreshTokenExpiration
     ) {
         byte[] keyBytes = Decoders.BASE64.decode(secret);
 
@@ -35,6 +37,7 @@ public class JwtService {
 
         this.signingKey = Keys.hmacShaKeyFor(keyBytes);
         this.accessTokenExpiration = accessTokenExpiration;
+        this.refreshTokenExpiration = refreshTokenExpiration;
     }
 
     public String generateAccessToken(User user) {
@@ -76,6 +79,9 @@ public class JwtService {
     public String getUserId(String token) {
         return parseAccessToken(token).getSubject();
     }
+
+    public long getAccessTokenExpiration() { return accessTokenExpiration; }
+    public long getRefreshTokenExpiration() { return refreshTokenExpiration; }
 
     public List<String> getRoles(String token) {
         return getStringListClaim(parseAccessToken(token), "roles");
